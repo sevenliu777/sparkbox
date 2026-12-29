@@ -1,0 +1,144 @@
+{
+  "expo": {
+    "name": "SparkBox",
+    "slug": "sparkbox",
+    "version": "2.4.0",
+    "runtimeVersion": "2.1.0",
+    "updates": {
+      "enabled": false,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "sparkbox",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.sparkbox.app",
+      "infoPlist": {
+        "CFBundleDisplayName": "SparkBox",
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSSpeechRecognitionUsageDescription": "SparkBox uses Apple on-device Speech Recognition for offline voice-to-text quick capture.",
+        "NSMicrophoneUsageDescription": "SparkBox uses the microphone when you long-press the capture button for offline voice notes."
+      }
+    },
+    "android": {
+      "package": "com.sparkbox.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#F6EEDB",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 168,
+          "resizeMode": "contain",
+          "backgroundColor": "#F6EEDB",
+          "dark": {
+            "image": "./assets/images/splash-icon.png",
+            "backgroundColor": "#191611"
+          }
+        }
+      ],
+      "expo-sqlite",
+      "expo-sharing",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "SparkBox needs access to your photo library to attach images to notes.",
+          "cameraPermission": "SparkBox needs camera access to capture photos directly into notes."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "SparkBox uses the microphone when you long-press the capture button for offline voice notes.",
+          "speechRecognitionPermission": "SparkBox uses Apple on-device Speech Recognition for offline voice-to-text quick capture."
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.sparkbox.app.ExpoWidgetsTarget",
+          "groupIdentifier": "group.com.sparkbox.app",
+          "widgets": [
+            {
+              "name": "SparkBoxHomeWidget",
+              "displayName": "SparkBox",
+              "description": "View upcoming reminders and latest ideas on your Home Screen, tap to capture.",
+              "contentMarginsDisabled": true,
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ],
+                "contentMarginsDisabled": true,
+                "initialLayout": "widgets/SparkBoxHomeWidget.tsx"
+              }
+            },
+            {
+              "name": "SparkBoxLockWidget",
+              "displayName": "Quick Capture",
+              "description": "Add to your Lock Screen to launch SparkBox directly into quick capture.",
+              "contentMarginsDisabled": true,
+              "ios": {
+                "supportedFamilies": [
+                  "accessoryCircular",
+                  "accessoryRectangular",
+                  "accessoryInline"
+                ],
+                "initialLayout": "widgets/SparkBoxLockWidget.tsx"
+              }
+            }
+          ]
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.sparkbox.app.ExpoWidgetsTarget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.sparkbox.app"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,172 @@
+name: Build Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Optional: Override iOS Bundle ID (defaults to secret SPARKBOX_BUNDLE_ID or com.sparkbox.app)"
+        required: false
+        default: ""
+      app_group_id:
+        description: "Optional: Override App Group ID (defaults to secret SPARKBOX_APP_GROUP_ID or group.com.sparkbox.app)"
+        required: false
+        default: ""
+      include_widgets:
+        description: "Include iOS Home Screen & Lock Screen WidgetKit extension"
+        type: boolean
+        required: false
+        default: true
+      eas_project_id:
+        description: "Optional: EAS Project ID to enable OTA updates (or configure secret SPARKBOX_EAS_PROJECT_ID)"
+        required: false
+        default: ""
+      eas_owner:
+        description: "Optional: Expo account owner (or configure secret SPARKBOX_EAS_OWNER)"
+        required: false
+        default: ""
+      supabase_url:
+        description: "Optional: Supabase Project URL (or configure secret EXPO_PUBLIC_SUPABASE_URL)"
+        required: false
+        default: ""
+      supabase_key:
+        description: "Optional: Supabase Publishable/Anon Key (or configure secret EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY)"
+        required: false
+        default: ""
+
+jobs:
+  build-ios-ipa:
+    name: Build SparkBox Unsigned IPA (with Widgets)
+    runs-on: macos-26
+    timeout-minutes: 50
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Xcode 26 & Swift 6.2 toolchain
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version
+          swift --version
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Write optional build environment overrides
+        env:
+          INPUT_BUNDLE_ID: ${{ inputs.bundle_id }}
+          SECRET_BUNDLE_ID: ${{ secrets.SPARKBOX_BUNDLE_ID }}
+          INPUT_APP_GROUP_ID: ${{ inputs.app_group_id }}
+          SECRET_APP_GROUP_ID: ${{ secrets.SPARKBOX_APP_GROUP_ID }}
+          INPUT_INCLUDE_WIDGETS: ${{ inputs.include_widgets }}
+          INPUT_EAS_PROJECT_ID: ${{ inputs.eas_project_id }}
+          SECRET_EAS_PROJECT_ID: ${{ secrets.SPARKBOX_EAS_PROJECT_ID }}
+          INPUT_EAS_OWNER: ${{ inputs.eas_owner }}
+          SECRET_EAS_OWNER: ${{ secrets.SPARKBOX_EAS_OWNER }}
+          INPUT_URL: ${{ inputs.supabase_url }}
+          SECRET_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          INPUT_KEY: ${{ inputs.supabase_key }}
+          SECRET_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          BUNDLE_ID="${INPUT_BUNDLE_ID:-$SECRET_BUNDLE_ID}"
+          APP_GROUP_ID="${INPUT_APP_GROUP_ID:-$SECRET_APP_GROUP_ID}"
+          EAS_PROJECT_ID="${INPUT_EAS_PROJECT_ID:-$SECRET_EAS_PROJECT_ID}"
+          EAS_OWNER="${INPUT_EAS_OWNER:-$SECRET_EAS_OWNER}"
+          SB_URL="${INPUT_URL:-$SECRET_URL}"
+          SB_KEY="${INPUT_KEY:-$SECRET_KEY}"
+
+          if [ -n "$BUNDLE_ID" ]; then echo "SPARKBOX_BUNDLE_ID=$BUNDLE_ID" >> .env.local; fi
+          if [ -n "$APP_GROUP_ID" ]; then echo "SPARKBOX_APP_GROUP_ID=$APP_GROUP_ID" >> .env.local; fi
+          if [ "$INPUT_INCLUDE_WIDGETS" = "false" ]; then echo "SPARKBOX_INCLUDE_WIDGETS=false" >> .env.local; fi
+          if [ -n "$EAS_PROJECT_ID" ]; then echo "SPARKBOX_EAS_PROJECT_ID=$EAS_PROJECT_ID" >> .env.local; fi
+          if [ -n "$EAS_OWNER" ]; then echo "SPARKBOX_EAS_OWNER=$EAS_OWNER" >> .env.local; fi
+          if [ -n "$SB_URL" ] && [ -n "$SB_KEY" ]; then
+            echo "EXPO_PUBLIC_SUPABASE_URL=$SB_URL" >> .env.local
+            echo "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$SB_KEY" >> .env.local
+            echo "Configured optional Supabase environment variables."
+          else
+            echo "No Supabase env provided; users can configure sync inside the app."
+          fi
+
+      - name: Run Expo Prebuild for iOS (Main App + WidgetKit Extension)
+        env:
+          EXPO_NO_TELEMETRY: "1"
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Pin Node binary path for Xcode & expo-widgets build phases
+        run: |
+          NODE_BIN=$(command -v node)
+          echo "export NODE_BINARY=$NODE_BIN" > ios/.xcode.env.local
+          echo "NODE_BINARY=$NODE_BIN" >> "$GITHUB_ENV"
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json', 'app.config.js') }}
+          restore-keys: |
+            pods-${{ runner.os }}-
+
+      - name: Install CocoaPods
+        run: |
+          cd ios
+          pod install --repo-update
+
+      - name: Build unsigned Release .app + Widget Extension for iOS device (arm64)
+        run: |
+          set -eo pipefail
+          WORKSPACE=$(find ios -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Using workspace: $WORKSPACE | scheme: $SCHEME"
+
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package unsigned .ipa and verify embedded WidgetKit extension
+        run: |
+          set -eo pipefail
+          APP_PATH=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Error: Could not find built .app bundle"
+            exit 1
+          fi
+          echo "Packaging $APP_PATH into SparkBox-unsigned.ipa"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :ExpoWidgetsAppGroupIdentifier" "$APP_PATH/Info.plist" || true
+          if [ -f "$APP_PATH/Expo.plist" ]; then
+            echo "--- EAS Update Expo.plist ---"
+            /usr/libexec/PlistBuddy -c "Print :EXUpdatesRuntimeVersion" "$APP_PATH/Expo.plist" || true
+          fi
+          ls -la "$APP_PATH/PlugIns" || true
+          rm -rf Payload SparkBox-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y SparkBox-unsigned.ipa Payload
+          ls -lh SparkBox-unsigned.ipa
+
+      - name: Upload SparkBox-unsigned.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SparkBox-iOS-Unsigned-IPA
+          path: SparkBox-unsigned.ipa
+          retention-days: 14
