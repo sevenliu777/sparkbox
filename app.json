@@ -2,7 +2,7 @@
   "expo": {
     "name": "SparkBox",
     "slug": "sparkbox",
-    "version": "2.4.0",
+    "version": "2.4.1",
     "runtimeVersion": "2.1.0",
     "updates": {
       "enabled": false,
@@ -18,6 +18,10 @@
       "bundleIdentifier": "com.sparkbox.app",
       "infoPlist": {
         "CFBundleDisplayName": "SparkBox",
+        "CFBundleLocalizations": [
+          "en",
+          "zh-Hans"
+        ],
         "ITSAppUsesNonExemptEncryption": false,
         "NSSpeechRecognitionUsageDescription": "SparkBox uses Apple on-device Speech Recognition for offline voice-to-text quick capture.",
         "NSMicrophoneUsageDescription": "SparkBox uses the microphone when you long-press the capture button for offline voice notes."

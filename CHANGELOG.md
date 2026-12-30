@@ -4,6 +4,20 @@ All notable changes to **SparkBox (闪念箱)** are documented in this file.
 
 ---
 
+## [v2.4.1] - 2026-12-30
+
+### English
+- **Fixed iOS System Language Detection (`System` mode)**:
+  - Updated `i18n/index.ts` to read `Settings.get('AppleLanguages')` via React Native 0.88's TurboModule `Settings` API first (instead of legacy `NativeModules.SettingsManager.settings`), preventing Chinese iOS devices from falling back to English when `Language` is set to `System`.
+  - Added `CFBundleLocalizations: ["en", "zh-Hans"]` to `app.json` for future native iOS builds.
+
+### 简体中文
+- **修复 iOS「跟随系统」语言误判为英文的问题**：
+  - 适配 React Native 0.88 新架构（Bridgeless），改为优先通过 TurboModule `Settings.get('AppleLanguages')` 读取 iPhone 真实系统首选语言，修复中文系统在「跟随系统」模式下回落为英文的 Bug。
+  - 在 `app.json` 补充 `CFBundleLocalizations: ["en", "zh-Hans"]`，方便后续原生打包自动匹配双语系统控件。
+
+---
+
 ## [v2.4.0] - 2026-12-29
 
 ### English

@@ -898,7 +898,7 @@ export default function SettingsScreen() {
         {/* Footer Info */}
         <View style={styles.footerInfo}>
           <Text style={[styles.footerTitle, { color: palette.textSecondary }]}>
-            {t('闪念箱 · SparkBox v2.4.0（双语支持）', 'SparkBox v2.4.0 (Bilingual EN / 中文)')}
+            {t('闪念箱 · SparkBox v2.4.1（双语支持）', 'SparkBox v2.4.1 (Bilingual EN / 中文)')}
           </Text>
           <Text style={[styles.footerSub, { color: palette.textMuted }]}>
             {t(
