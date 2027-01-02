@@ -49,6 +49,7 @@ import {
   cancelAllNotificationsForNote,
   configureNotifications,
   getNotificationPermissionState,
+  hasPendingBackgroundNotificationAction,
   registerNotificationCategories,
   requestNotificationPermission,
   syncAllScheduledReminderNotifications,
@@ -162,6 +163,7 @@ interface AppContextValue {
   setNoteReminder: (id: string, date: Date, repeatRule?: RepeatRule) => Promise<void>;
   snoozeNoteReminder: (id: string, minutes?: number) => Promise<void>;
   clearNoteReminder: (id: string) => Promise<void>;
+  completeReminder: (id: string) => Promise<void>;
   toggleReminderComplete: (id: string) => Promise<void>;
   stopRepeatAndComplete: (id: string) => Promise<void>;
   postponeAllOverdueToToday: () => Promise<void>;
@@ -432,22 +434,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await markWelcomeNotesSeeded();
       }
 
-      const [initialNotes, initialTrashed, initialTags, user] = await Promise.all([
+      const [initialNotes, initialTrashed, initialTags] = await Promise.all([
         getAllNotes(),
         getTrashedNotes(),
         getTagsWithCounts(),
-        isSupabaseConfigured(loadedSupabase)
-          ? getCurrentSupabaseUser(loadedSupabase)
-          : Promise.resolve(null),
       ]);
 
       if (!mounted) return;
       settingsRef.current = loadedSettings;
       notesRef.current = initialNotes;
+      supabaseConfigRef.current = loadedSupabase;
       setSettings(loadedSettings);
       setSupabaseConfig(loadedSupabase);
       setLastSyncedAt(loadedLastSync);
-      setCloudUserEmail(user?.email ?? null);
       setPermissionState(permState);
       setNotes(initialNotes);
       setTrashedNotes(initialTrashed);
@@ -457,19 +456,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const groups = groupReminderNotes(initialNotes);
       await syncAppBadgeCount(groups.overdue.length + groups.today.length);
       syncSparkBoxWidgets(initialNotes);
-      syncAllScheduledReminderNotifications(initialNotes, loadedSettings).catch(() => {});
+      if (!hasPendingBackgroundNotificationAction()) {
+        syncAllScheduledReminderNotifications(initialNotes, loadedSettings).catch(() => {});
+      }
 
-      if (user?.email && loadedSupabase.autoSync) {
-        supabaseConfigRef.current = loadedSupabase;
-        cloudUserEmailRef.current = user.email;
-        runSupabaseSync(loadedSupabase)
-          .then(async (res) => {
+      // Resolve cloud session & initial sync asynchronously so startup and background notification
+      // actions are never delayed by network latency
+      if (isSupabaseConfigured(loadedSupabase)) {
+        getCurrentSupabaseUser(loadedSupabase)
+          .then((user) => {
             if (!mounted) return;
-            if (res.ok && res.syncedAt) {
-              setLastSyncedAt(res.syncedAt);
-              setSyncState('synced');
-              await saveLastSyncedAt(res.syncedAt);
-              await refreshData();
+            const email = user?.email ?? null;
+            setCloudUserEmail(email);
+            cloudUserEmailRef.current = email;
+            if (email && loadedSupabase.autoSync) {
+              runSupabaseSync(loadedSupabase)
+                .then(async (res) => {
+                  if (!mounted) return;
+                  if (res.ok && res.syncedAt) {
+                    setLastSyncedAt(res.syncedAt);
+                    setSyncState('synced');
+                    await saveLastSyncedAt(res.syncedAt);
+                    await refreshData();
+                  }
+                })
+                .catch(() => {});
             }
           })
           .catch(() => {});
@@ -811,18 +822,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         completedAt: null,
       });
 
-      triggerSuccessHaptic();
+      const isForeground = AppState.currentState === 'active';
+      if (isForeground) {
+        triggerSuccessHaptic();
+      }
       await refreshData();
-      scheduleAutoSync();
-      showToast(
-        tr(
-          `已推迟 ${minutes} 分钟（${formatTimeHM(snoozedDate)} 再次提醒）`,
-          `Snoozed ${minutes}m (next at ${formatTimeHM(snoozedDate)})`
-        ),
-        'success'
-      );
+      if (isForeground) {
+        scheduleAutoSync();
+        showToast(
+          tr(
+            `已推迟 ${minutes} 分钟（${formatTimeHM(snoozedDate)} 再次提醒）`,
+            `Snoozed ${minutes}m (next at ${formatTimeHM(snoozedDate)})`
+          ),
+          'success'
+        );
+      } else {
+        triggerSync(false).catch(() => {});
+      }
     },
-    [notes, refreshData, scheduleAutoSync, showToast]
+    [notes, refreshData, scheduleAutoSync, showToast, triggerSync]
   );
 
   const clearNoteReminder = useCallback(
@@ -843,6 +861,79 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(tr('已清除提醒，保留灵感', 'Reminder cleared; note kept'));
     },
     [notes, refreshData, scheduleAutoSync, showToast]
+  );
+
+  /**
+   * Idempotent completion used by background/foreground notification "Mark Complete" actions:
+   * never accidentally re-activates an already-completed one-time reminder.
+   */
+  const completeReminder = useCallback(
+    async (id: string) => {
+      const target = notesRef.current.find((n) => n.id === id) ?? (await getNoteById(id));
+      if (!target || target.deletedAt || !target.reminderAt) return;
+
+      const isForeground = AppState.currentState === 'active';
+
+      if (target.reminderStatus === 'completed') {
+        await cancelAllNotificationsForNote(id, target.notificationId);
+        return;
+      }
+
+      if (target.repeatRule !== 'none') {
+        const nextDate = computeNextRepeatDate(target.reminderAt, target.repeatRule);
+        if (nextDate) {
+          await cancelAllNotificationsForNote(id, target.notificationId);
+          await updateNoteReminderRecord(id, {
+            reminderAt: nextDate.toISOString(),
+            reminderStatus: 'pending',
+            repeatRule: target.repeatRule,
+            notificationId: null,
+            completedAt: new Date().toISOString(),
+          });
+          if (isForeground) {
+            triggerSuccessHaptic();
+          }
+          await refreshData();
+          if (isForeground) {
+            scheduleAutoSync();
+            const repeatTag = formatRepeatRuleLabel(target.repeatRule);
+            showToast(
+              tr(
+                `本次已完成！下次提醒：${formatReminderLabel(nextDate.toISOString())}（${repeatTag}）`,
+                `Done! Next reminder: ${formatReminderLabel(nextDate.toISOString())} (${repeatTag})`
+              ),
+              'success'
+            );
+          } else {
+            triggerSync(false).catch(() => {});
+          }
+          return;
+        }
+      }
+
+      await cancelAllNotificationsForNote(id, target.notificationId);
+      await updateNoteReminderRecord(id, {
+        reminderAt: target.reminderAt,
+        reminderStatus: 'completed',
+        repeatRule: target.repeatRule,
+        notificationId: null,
+        completedAt: new Date().toISOString(),
+      });
+      if (isForeground) {
+        triggerSuccessHaptic();
+      }
+      await refreshData();
+      if (isForeground) {
+        scheduleAutoSync();
+        showToast(
+          tr('提醒已完成，灵感仍保留在收集箱', 'Reminder completed; note stays in Inbox'),
+          'success'
+        );
+      } else {
+        triggerSync(false).catch(() => {});
+      }
+    },
+    [refreshData, scheduleAutoSync, showToast, triggerSync]
   );
 
   const toggleReminderComplete = useCallback(
@@ -1239,6 +1330,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setNoteReminder,
       snoozeNoteReminder,
       clearNoteReminder,
+      completeReminder,
       toggleReminderComplete,
       stopRepeatAndComplete,
       postponeAllOverdueToToday,
@@ -1296,6 +1388,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setNoteReminder,
       snoozeNoteReminder,
       clearNoteReminder,
+      completeReminder,
       toggleReminderComplete,
       stopRepeatAndComplete,
       postponeAllOverdueToToday,

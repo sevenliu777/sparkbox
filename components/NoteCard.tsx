@@ -38,10 +38,18 @@ export const NoteCard = memo(function NoteCard({
   const repeatShort = formatRepeatRuleLabel(note.repeatRule, resolvedLanguage);
   const isLongNote = note.content.length > 150 || note.content.split('\n').length > 5;
 
+  const hasReminder = Boolean(note.reminderAt && note.reminderStatus !== 'none');
+  const isCompletedReminder = note.reminderStatus === 'completed';
+
   const handleSwipeDelete = () => {
     swipeRef.current?.close();
     // Soft-delete immediately into 30-day Trash with an instant "Undo" Toast
     deleteNote(note.id).catch(() => {});
+  };
+
+  const handleSwipeToggleComplete = () => {
+    swipeRef.current?.close();
+    toggleReminderComplete(note.id).catch(() => {});
   };
 
   const handleSwipePin = () => {
@@ -70,6 +78,31 @@ export const NoteCard = memo(function NoteCard({
 
   const renderRightActions = () => (
     <View style={styles.rightActionWrap}>
+      {hasReminder ? (
+        <Pressable
+          onPress={handleSwipeToggleComplete}
+          style={({ pressed }) => [
+            styles.swipeActionBtn,
+            {
+              backgroundColor: isCompletedReminder ? palette.textSecondary : palette.success,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}>
+          <Ionicons
+            name={isCompletedReminder ? 'refresh-outline' : 'checkmark-circle-outline'}
+            size={20}
+            color="#FFFFFF"
+          />
+          <Text style={styles.swipeActionText}>
+            {isCompletedReminder
+              ? t('取消完成', 'Reopen')
+              : note.repeatRule !== 'none'
+                ? t('完成本次', 'Done')
+                : t('已完成', 'Done')}
+          </Text>
+        </Pressable>
+      ) : null}
+
       <Pressable
         onPress={handleSwipeDelete}
         style={({ pressed }) => [

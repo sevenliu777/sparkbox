@@ -24,20 +24,20 @@ let handlerConfigured = false;
 export function registerNotificationCategories(lang: ResolvedLanguage = getActiveLanguage()): void {
   if (Platform.OS === 'web') return;
 
-  // Register interactive long-press notification actions for iOS & Android
+  // Register interactive long-press notification actions (run silently in background without opening the app)
   Notifications.setNotificationCategoryAsync(REMINDER_CATEGORY_ID, [
     {
       identifier: NOTIFICATION_ACTION_COMPLETE,
       buttonTitle: tr('标记完成', 'Mark Complete', lang),
       options: {
-        opensAppToForeground: true,
+        opensAppToForeground: false,
       },
     },
     {
       identifier: NOTIFICATION_ACTION_SNOOZE_15M,
       buttonTitle: tr('推迟 15 分钟', 'Snooze 15m', lang),
       options: {
-        opensAppToForeground: true,
+        opensAppToForeground: false,
       },
     },
   ]).catch(() => {});
@@ -443,6 +443,19 @@ export function syncAllScheduledReminderNotifications(
 
     drain().catch(() => {});
   });
+}
+
+export function hasPendingBackgroundNotificationAction(): boolean {
+  if (Platform.OS === 'web') return false;
+  try {
+    const last = Notifications.getLastNotificationResponse();
+    const actionId = last?.actionIdentifier;
+    return (
+      actionId === NOTIFICATION_ACTION_COMPLETE || actionId === NOTIFICATION_ACTION_SNOOZE_15M
+    );
+  } catch {
+    return false;
+  }
 }
 
 export async function syncAppBadgeCount(count: number): Promise<void> {

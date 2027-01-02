@@ -2,7 +2,7 @@
   "expo": {
     "name": "SparkBox",
     "slug": "sparkbox",
-    "version": "2.4.1",
+    "version": "2.4.2",
     "runtimeVersion": "2.1.0",
     "updates": {
       "enabled": false,

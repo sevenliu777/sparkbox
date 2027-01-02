@@ -31,20 +31,20 @@ function AppShell() {
     resolvedTheme,
     palette,
     t,
-    toggleReminderComplete,
+    completeReminder,
     snoozeNoteReminder,
     showToast,
   } = useApp();
 
   const handledResponseKeysRef = useRef<Set<string>>(new Set());
   const actionHandlersRef = useRef({
-    toggleReminderComplete,
+    completeReminder,
     snoozeNoteReminder,
     showToast,
     t,
   });
   actionHandlersRef.current = {
-    toggleReminderComplete,
+    completeReminder,
     snoozeNoteReminder,
     showToast,
     t,
@@ -77,9 +77,15 @@ function AppShell() {
       const noteId = typeof rawNoteId === 'string' && rawNoteId.length > 0 ? rawNoteId : null;
       const handlers = actionHandlersRef.current;
 
+      try {
+        Notifications.clearLastNotificationResponse();
+      } catch {
+        // Ignore on platforms where clearLastNotificationResponse is unavailable
+      }
+
       if (actionId === NOTIFICATION_ACTION_COMPLETE) {
         if (noteId) {
-          await handlers.toggleReminderComplete(noteId);
+          await handlers.completeReminder(noteId);
         } else {
           handlers.showToast(
             handlers.t('测试提醒：已触发「标记完成」快捷操作', 'Test notification: "Mark Complete" triggered'),
@@ -102,14 +108,21 @@ function AppShell() {
       }
 
       // Default notification tap -> open the note directly
-      if (noteId) {
+      if (actionId === Notifications.DEFAULT_ACTION_IDENTIFIER && noteId) {
         router.push({ pathname: '/note/[id]', params: { id: noteId } });
       }
     };
 
-    Notifications.getLastNotificationResponseAsync()
-      .then((res) => handleNotificationResponse(res))
-      .catch(() => {});
+    try {
+      const lastRes = Notifications.getLastNotificationResponse();
+      if (lastRes) {
+        handleNotificationResponse(lastRes).catch(() => {});
+      }
+    } catch {
+      Notifications.getLastNotificationResponseAsync()
+        .then((res) => handleNotificationResponse(res))
+        .catch(() => {});
+    }
 
     const sub = Notifications.addNotificationResponseReceivedListener((res) => {
       handleNotificationResponse(res).catch(() => {});

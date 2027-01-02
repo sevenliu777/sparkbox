@@ -4,6 +4,24 @@ All notable changes to **SparkBox (闪念箱)** are documented in this file.
 
 ---
 
+## [v2.4.2] - 2027-01-02
+
+### English
+- **Swipe-Left "Done" Action on Inbox Cards**:
+  - Added a quick green **Done** (or **Reopen** for completed reminders) action right next to **Delete** when swiping left on any Inbox note card with a reminder.
+- **Silent Background Notification Actions**:
+  - Switched notification quick actions (**Mark Complete** & **Snooze 15m**) to `opensAppToForeground: false` so tapping them from the Lock Screen or Notification Center completes/snoozes the reminder silently in the background without opening the app.
+  - Made notification completion idempotent (`completeReminder`) and moved cloud session check off the critical startup path so background launches finish in milliseconds.
+
+### 简体中文
+- **首页卡片左滑新增「已完成」**：
+  - 在收集箱中，对带有提醒的卡片左滑即可在「删除」旁看到绿色 **「已完成 / 完成本次」**（已完成则显示「取消完成」），一键标记完成并立刻停掉后续追提醒。
+- **通知栏后台静默完成（无需跳回 App）**：
+  - 将系统通知长按快捷操作（**标记完成** / **推迟 15 分钟**）改为后台静默执行（`opensAppToForeground: false`），锁屏或下拉通知栏点选后直接在后台完成、取消后续 20 分钟追提醒并刷新角标与小组件，不再强制跳转打开 App。
+  - 优化冷启动路径（不再阻塞等待云端网络校验）并改用幂等完成接口，提升后台静默响应速度与可靠性。
+
+---
+
 ## [v2.4.1] - 2026-12-30
 
 ### English
